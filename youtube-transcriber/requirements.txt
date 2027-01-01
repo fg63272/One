@@ -1,0 +1,5 @@
+flask>=3.0
+youtube-transcript-api>=1.2,<2
+yt-dlp[default]>=2026.12.12
+faster-whisper>=1.2,<2
+av<19  # faster-whisper 1.2.1 fails on PyAV 19 ("unexpected keyword argument metadata_errors")

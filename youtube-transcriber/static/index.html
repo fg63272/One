@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTube Transcriber</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=JetBrains+Mono:wght@400&family=Public+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  --paper: #f4f6fb; --surface: #fff; --ink: #172033; --muted: #586179; --line: #dce1eb;
+  --accent: #2340a8; --bad: #b42318; --mark: #ffe08a; --mark-ink: #172033;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Public Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0e131e; --surface: #161d2b; --ink: #e6eaf3; --muted: #9ba5ba; --line: #2a3347;
+    --accent: #8ea6ff; --bad: #ff8a80;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.55 var(--font-body); padding: 32px 16px 48px; }
+main { max-width: 1120px; margin: 0 auto; display: grid; gap: 24px; }
+h1 { font: 700 clamp(28px, 5vw, 38px)/1.1 var(--font-display); letter-spacing: -.01em; margin: 0 0 6px; }
+h2 { font: 700 22px/1.25 var(--font-display); margin: 0; overflow-wrap: anywhere; }
+p { margin: 0; }
+.muted { color: var(--muted); font-size: 14px; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+form { display: grid; gap: 16px; }
+label { display: grid; gap: 6px; font-weight: 600; font-size: 14px; min-width: 0; }
+.field { font-weight: 400; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.urlrow { display: flex; gap: 10px; align-items: end; }
+.urlrow label { flex: 1; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; }
+.btn { font-weight: 600; padding: 10px 16px; border-radius: 8px; cursor: pointer; border: 1px solid var(--accent); background: var(--accent); color: var(--surface); text-decoration: none; white-space: nowrap; }
+.btn.ghost { background: transparent; color: var(--accent); padding: 6px 12px; font-size: 14px; }
+.btn:hover { filter: brightness(1.1); }
+.btn:disabled { opacity: .55; cursor: default; filter: none; }
+.error { color: var(--bad); overflow-wrap: anywhere; }
+.status { display: grid; gap: 10px; }
+.status .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.result { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; align-items: start; }
+.side { display: grid; gap: 14px; position: sticky; top: 16px; }
+.video { aspect-ratio: 16/9; background: #000; border-radius: 10px; overflow: hidden; }
+.video iframe { width: 100%; height: 100%; border: 0; display: block; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.reader { padding: 0; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.tools input[type=search] { flex: 1 1 160px; padding: 7px 10px; }
+.check { display: inline-flex; gap: 8px; align-items: center; font-weight: 500; cursor: pointer; }
+#lines { max-height: 68vh; overflow-y: auto; padding: 8px; position: relative; }
+.line { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 8px; padding: 4px 8px; border-radius: 6px; }
+.line a { font: 13px/23px var(--font-mono); color: var(--accent); text-decoration: none; }
+.line a:hover { text-decoration: underline; }
+.line.now { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#lines.plain { padding: 16px; }
+#lines.plain .line { display: inline; padding: 0; }
+#lines.plain .line a { display: none; }
+mark { background: var(--mark); color: var(--mark-ink); border-radius: 2px; }
+@media (max-width: 800px) {
+  .result { grid-template-columns: minmax(0, 1fr); }
+  .side { position: static; }
+}
+@media (max-width: 480px) { .urlrow { flex-direction: column; align-items: stretch; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>YouTube Transcriber</h1>
+    <p class="muted">Paste a link to get the text of a video, with timestamps you can search and click.</p>
+  </header>
+
+  <form class="card" id="form">
+    <div class="urlrow">
+      <label>Video link
+        <input class="field" id="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…" required autofocus>
+      </label>
+      <button class="btn" id="go">Transcribe</button>
+    </div>
+    <div class="options">
+      <label>Method
+        <select class="field" id="mode">
+          <option value="auto">Captions, or Whisper if there are none</option>
+          <option value="captions">YouTube captions only (fast)</option>
+          <option value="whisper">Whisper on this computer (slower)</option>
+        </select>
+      </label>
+      <label id="langField">Caption language
+        <input class="field" id="language" type="text" autocomplete="off" placeholder="Original, or a code like es">
+      </label>
+      <label id="modelField">Whisper model
+        <select class="field" id="model">
+          <option value="tiny">Tiny: fastest, roughest</option>
+          <option value="base" selected>Base: quick, decent</option>
+          <option value="small">Small: better, slower</option>
+          <option value="medium">Medium: accurate, slow without a GPU</option>
+          <option value="turbo">Turbo: accurate, best with a GPU</option>
+          <option value="large-v3">Large v3: most accurate, needs a GPU</option>
+        </select>
+      </label>
+    </div>
+    <p class="error" id="error" role="alert" hidden></p>
+  </form>
+
+  <section class="card status" id="status" hidden>
+    <div class="top"><span id="stage" role="status"></span><button class="btn ghost" id="cancel" type="button">Cancel</button></div>
+    <progress id="progress" max="1" aria-label="Progress"></progress>
+    <p class="muted" id="statusNote" hidden></p>
+  </section>
+
+  <section class="result" id="result" hidden>
+    <div class="side">
+      <div class="video" id="video"></div>
+      <h2 id="title"></h2>
+      <p class="muted" id="meta"></p>
+      <div class="row" id="exports">
+        <button class="btn ghost" id="copy" type="button">Copy text</button>
+        <a class="btn ghost" data-kind="txt">TXT</a>
+        <a class="btn ghost" data-kind="srt">SRT</a>
+        <a class="btn ghost" data-kind="vtt">VTT</a>
+        <a class="btn ghost" data-kind="json">JSON</a>
+      </div>
+    </div>
+    <div class="card reader">
+      <div class="tools">
+        <input class="field" id="search" type="search" placeholder="Search transcript" aria-label="Search transcript">
+        <span class="muted" id="hits" role="status"></span>
+        <label class="check"><input type="checkbox" id="times" checked> Timestamps</label>
+      </div>
+      <div id="lines" tabindex="0" role="region" aria-label="Transcript"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let run = 0;            // increases with each transcription, so stale polls stop
+let job = null;
+let segments = [];
+let rows = [];
+let player = null, playerReady = false, current = -1;
+
+const clock = t => {
+  t = Math.floor(t);
+  const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = String(t % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+};
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const show = (el, text) => { el.textContent = text || ""; el.hidden = !text; };
+
+async function api(path, options) {
+  let response;
+  try { response = await fetch(path, options); }
+  catch { throw new Error("Can't reach the app. Is app.py still running?"); }
+  if (response.status === 204) return null;
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `The app returned an error (${response.status}).`);
+  return data;
+}
+
+function syncOptions() {
+  $("langField").hidden = $("mode").value === "whisper";
+  $("modelField").hidden = $("mode").value === "captions";
+}
+$("mode").addEventListener("change", syncOptions);
+syncOptions();
+
+$("form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const mine = ++run;
+  show($("error"), "");
+  $("go").disabled = true;
+  try {
+    const mode = $("mode").value;
+    const { id } = await api("/api/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: $("url").value, mode, model: $("model").value,
+        language: mode === "whisper" ? "" : $("language").value,
+      }),
+    });
+    reset();
+    $("cancel").disabled = false;
+    $("status").hidden = false;
+    await poll(id, mine);
+  } catch (error) {
+    show($("error"), error.message);
+  } finally {
+    $("status").hidden = true;
+    $("go").disabled = false;
+  }
+});
+
+$("cancel").addEventListener("click", () => {
+  if (!job) return;
+  $("cancel").disabled = true;
+  $("stage").textContent = "Cancelling…";
+  api(`/api/jobs/${job.id}`, { method: "DELETE" }).catch(error => show($("error"), error.message));
+});
+
+function reset() {
+  job = null; segments = []; rows = []; current = -1;
+  player?.destroy?.(); player = null; playerReady = false;
+  $("lines").textContent = ""; $("video").textContent = ""; $("search").value = ""; $("hits").textContent = "";
+  $("result").hidden = true;
+}
+
+async function poll(id, mine) {
+  job = { id };
+  while (mine === run) {
+    const data = await api(`/api/jobs/${id}?from=${segments.length}`);
+    job = data;
+    if (!$("cancel").disabled) {
+      const pct = data.progress == null ? "" : ` ${Math.round(data.progress * 100)}%`;
+      $("stage").textContent = data.stage + (pct || "…");
+    }
+    if (data.progress == null) $("progress").removeAttribute("value"); else $("progress").value = data.progress;
+    show($("statusNote"), data.note && `${data.note} Using Whisper instead.`);
+    addSegments(data.segments);
+    if (segments.length) showResult(data);
+    if (data.status === "error") throw new Error(data.error);
+    if (data.status !== "running") {
+      if (data.status === "cancelled" && !segments.length) show($("error"), "Cancelled.");
+      return;
+    }
+    await wait(700);
+  }
+}
+
+function showResult(data) {
+  $("title").textContent = data.title || `Video ${data.videoId}`;
+  const state = { running: "Still transcribing", cancelled: "Cancelled, so this is partial", error: "Stopped early, so this is partial" }[data.status];
+  const words = segments.reduce((n, s) => n + s.text.split(/\s+/).length, 0);
+  const note = data.status === "done" && data.note;
+  $("meta").textContent = [state, data.source, data.language, `${words.toLocaleString()} words`, note].filter(Boolean).join(" · ");
+  setExports();
+  if ($("result").hidden) { $("result").hidden = false; loadPlayer(data.videoId); }
+}
+
+function setExports() {
+  for (const a of document.querySelectorAll("#exports a"))
+    a.href = `/api/jobs/${job.id}/export/${a.dataset.kind}` + (a.dataset.kind === "txt" && $("times").checked ? "?times=1" : "");
+}
+
+function addSegments(list) {
+  const fragment = document.createDocumentFragment();
+  for (const s of list) {
+    const row = document.createElement("div"), link = document.createElement("a"), text = document.createElement("span");
+    row.className = "line";
+    link.textContent = clock(s.start);
+    link.href = `https://www.youtube.com/watch?v=${job.videoId}&t=${Math.floor(s.start)}s`;
+    link.target = "_blank"; link.rel = "noopener";
+    link.addEventListener("click", event => {
+      if (!playerReady || event.ctrlKey || event.metaKey) return;  // no player: open on YouTube
+      event.preventDefault();
+      player.seekTo(s.start, true);
+      player.playVideo();
+    });
+    text.textContent = s.text;
+    row.append(link, text, " ");
+    fragment.append(row);
+    segments.push(s);
+    rows.push({ row, text });
+  }
+  $("lines").append(fragment);
+  if (list.length && $("search").value) search(false);
+}
+
+function search(scroll = true) {
+  const query = $("search").value.trim();
+  const pattern = query && new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu");
+  let hits = 0, first = null;
+  rows.forEach(({ row, text }, i) => {
+    const full = segments[i].text;
+    text.textContent = full;
+    if (!pattern) return;
+    const parts = [];
+    let at = 0;
+    for (const match of full.matchAll(pattern)) {
+      const mark = document.createElement("mark");
+      mark.textContent = match[0];
+      parts.push(full.slice(at, match.index), mark);
+      at = match.index + match[0].length;
+      hits++;
+    }
+    if (parts.length) { text.replaceChildren(...parts, full.slice(at)); first ??= row; }
+  });
+  $("hits").textContent = query ? `${hits} match${hits === 1 ? "" : "es"}` : "";
+  if (scroll && first) reveal(first);
+}
+$("search").addEventListener("input", () => search());
+
+function reveal(row) {
+  const box = $("lines");
+  box.scrollTop = row.offsetTop - box.clientHeight / 3;
+}
+
+$("times").addEventListener("change", () => {
+  $("lines").classList.toggle("plain", !$("times").checked);
+  setExports();
+});
+
+$("copy").addEventListener("click", async () => {
+  const text = $("times").checked
+    ? segments.map(s => `[${clock(s.start)}] ${s.text}`).join("\n")
+    : segments.map(s => s.text).join(" ");
+  try { await navigator.clipboard.writeText(text); $("copy").textContent = "Copied"; }
+  catch { $("copy").textContent = "Copy failed"; }
+  setTimeout(() => $("copy").textContent = "Copy text", 1500);
+});
+
+// ---------- video player: the transcript still works if this can't load ----------
+let playerApi = null;
+function loadApi() {
+  return playerApi ??= new Promise((resolve, reject) => {
+    window.onYouTubeIframeAPIReady = resolve;
+    const script = document.createElement("script");
+    script.src = "https://www.youtube.com/iframe_api";
+    script.onerror = () => { playerApi = null; reject(); };
+    document.head.append(script);
+  });
+}
+async function loadPlayer(videoId) {
+  const mine = run;
+  $("video").hidden = false;
+  try { await loadApi(); } catch { $("video").hidden = true; return; }
+  if (mine !== run) return;
+  const slot = document.createElement("div");
+  $("video").append(slot);
+  const made = new YT.Player(slot, { videoId, events: { onReady: () => { if (player === made) playerReady = true; } } });
+  player = made;
+}
+setInterval(() => {
+  if (!playerReady) return;
+  const time = player.getCurrentTime?.() ?? 0;
+  let index = -1;
+  if (time > 0) for (let i = 0; i < segments.length && segments[i].start <= time + 0.05; i++) index = i;
+  if (index === current) return;
+  rows[current]?.row.classList.remove("now");
+  rows[index]?.row.classList.add("now");
+  current = index;
+  // Follow along only while playing, and not while the reader is searching.
+  if (index >= 0 && player.getPlayerState?.() === 1 && !$("search").value) reveal(rows[index].row);
+}, 300);
+</script>
+</body>
+</html>
